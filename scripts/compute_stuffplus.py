@@ -76,10 +76,13 @@ JS_DIR = REPO_ROOT / 'js'
 DATA_DIR.mkdir(exist_ok=True)
 (DATA_DIR / 'model_cache').mkdir(exist_ok=True)
 
-# Model files
-MODEL_CACHE_FILE = DATA_DIR / 'model_cache' / 'stuffplus_model.pkl'
-SCALER_CACHE_FILE = DATA_DIR / 'model_cache' / 'stuffplus_scaler.pkl'
-FEATURE_COLS_FILE = DATA_DIR / 'model_cache' / 'stuffplus_features.json'
+# Model files. The version suffix invalidates older cached models: bump it whenever the
+# feature definitions change so the next run retrains instead of reusing a stale model.
+# v2: fixed pitch-type codes (v1 built the codes per dataframe, so training and scoring disagreed).
+MODEL_VERSION = 'v2'
+MODEL_CACHE_FILE = DATA_DIR / 'model_cache' / f'stuffplus_model_{MODEL_VERSION}.pkl'
+SCALER_CACHE_FILE = DATA_DIR / 'model_cache' / f'stuffplus_scaler_{MODEL_VERSION}.pkl'
+FEATURE_COLS_FILE = DATA_DIR / 'model_cache' / f'stuffplus_features_{MODEL_VERSION}.json'
 
 # Output files
 STUFFPLUS_JSON = DATA_DIR / 'stuffplus-custom.json'
@@ -102,6 +105,15 @@ FINAL_SCALE_SLOPE = 1.5
 FASTBALL_TYPES = {'FF', 'SI', 'FC'}
 BREAKING_TYPES = {'SL', 'CU', 'KC', 'SV', 'ST', 'CS'}
 OFFSPEED_TYPES = {'CH', 'FS', 'FO', 'SC', 'KN'}
+
+# Fixed integer codes for pitch_type_enc / prev_pitch_type_enc. These MUST be the same
+# in training and scoring: building the map from whatever data is in the dataframe
+# (order of first appearance) gave the same pitch type different codes in each run.
+# Append new codes at the end only; never reorder (that would change the model's inputs).
+PITCH_TYPE_CODES = {pt: i for i, pt in enumerate([
+    'FF', 'SI', 'FC', 'SL', 'ST', 'SV', 'CU', 'KC', 'CS', 'CH', 'FS', 'FO', 'SC', 'KN',
+    'EP', 'FA', 'PO', 'IN', 'AB', 'UN',
+])}
 
 # Statcast "description" values that count as swinging strikes (whiffs)
 WHIFF_DESCRIPTIONS = {
@@ -229,8 +241,7 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     df['prev_release_speed'] = df.groupby('pitcher')['release_speed'].shift(1)
 
     # Pitch type encoding
-    all_pitch_types = df['pitch_type'].dropna().unique()
-    pitch_type_map = {pt: i for i, pt in enumerate(all_pitch_types)}
+    pitch_type_map = PITCH_TYPE_CODES  # fixed table; unseen types fall back to -1 below
     df['pitch_type_enc'] = df['pitch_type'].map(pitch_type_map).fillna(-1).astype(int)
     df['prev_pitch_type'] = df.groupby('pitcher')['pitch_type'].shift(1)
     df['prev_pitch_type_enc'] = df['prev_pitch_type'].map(pitch_type_map).fillna(-1).astype(int)
